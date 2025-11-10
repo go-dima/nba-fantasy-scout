@@ -1,0 +1,16 @@
+Code guidelines:
+    - Include linter and formatter
+    - Run lint and formatter on pre-commit
+    - For pure logic, include tests
+    - For react components, include storybook stories
+    - Use .env for local development and variables
+    - use react + typescript
+
+App should be split to:
+    - core logic services
+        - interact with the 'server' website
+        - evaluation services
+    - frontent that should look like the en.nbafantasy.nba.com site
+    - Re-use components. when creating an elemnt, first create a generic component, then use it
+    - Separate components to basic elements, coplex elements and components
+    - docker build that exposes a ui app

@@ -1,0 +1,223 @@
+[
+  {
+    "code": 22500156,
+    "event": 14,
+    "finished": true,
+    "id": 95,
+    "kickoff_time": "2025-11-04T00:00:00Z",
+    "minutes": 48,
+    "provisional_start_time": false,
+    "started": true,
+    "team_a": 18,
+    "team_a_score": 125,
+    "team_h": 3,
+    "team_h_score": 109,
+    "stats": [
+      {
+        "identifier": "points_scored",
+        "a": [
+          {"value": 25, "element": 357},
+          {"value": 19, "element": 349},
+          {"value": 15, "element": 410},
+          {"value": 12, "element": 371}
+        ],
+        "h": [
+          {"value": 25, "element": 45},
+          {"value": 23, "element": 58},
+          {"value": 18, "element": 43},
+          {"value": 14, "element": 64}
+        ]
+      },
+      {
+        "identifier": "assists",
+        "a": [
+          {"value": 6, "element": 349},
+          {"value": 5, "element": 357},
+          {"value": 4, "element": 410},
+          {"value": 2, "element": 371}
+        ],
+        "h": [
+          {"value": 11, "element": 45},
+          {"value": 6, "element": 43},
+          {"value": 3, "element": 58},
+          {"value": 2, "element": 64}
+        ]
+      },
+      {
+        "identifier": "rebounds",
+        "a": [
+          {"value": 15, "element": 371},
+          {"value": 9, "element": 357},
+          {"value": 7, "element": 410},
+          {"value": 5, "element": 349}
+        ],
+        "h": [
+          {"value": 12, "element": 64},
+          {"value": 9, "element": 45},
+          {"value": 7, "element": 58},
+          {"value": 6, "element": 43}
+        ]
+      },
+      {
+        "identifier": "blocks",
+        "a": [
+          {"value": 3, "element": 371},
+          {"value": 1, "element": 357}
+        ],
+        "h": [
+          {"value": 3, "element": 64},
+          {"value": 2, "element": 58}
+        ]
+      },
+      {
+        "identifier": "steals",
+        "a": [
+          {"value": 2, "element": 357},
+          {"value": 1, "element": 349},
+          {"value": 1, "element": 410}
+        ],
+        "h": [
+          {"value": 3, "element": 43},
+          {"value": 2, "element": 45},
+          {"value": 1, "element": 58}
+        ]
+      },
+      {
+        "identifier": "minutes",
+        "a": [
+          {"value": 38, "element": 357},
+          {"value": 36, "element": 410},
+          {"value": 34, "element": 349},
+          {"value": 32, "element": 371}
+        ],
+        "h": [
+          {"value": 40, "element": 45},
+          {"value": 38, "element": 43},
+          {"value": 35, "element": 58},
+          {"value": 30, "element": 64}
+        ]
+      }
+    ],
+    "team_h_difficulty": 3,
+    "team_a_difficulty": 3,
+    "pulse_id": 22500156,
+    "arena_name": "Barclays Center",
+    "arena_city": "Brooklyn",
+    "arena_state": "New York"
+  },
+  {
+    "code": 22500157,
+    "event": 14,
+    "finished": true,
+    "id": 96,
+    "kickoff_time": "2025-11-04T00:30:00Z",
+    "minutes": 48,
+    "provisional_start_time": false,
+    "started": true,
+    "team_a": 2,
+    "team_a_score": 118,
+    "team_h": 1,
+    "team_h_score": 105,
+    "stats": [
+      {
+        "identifier": "points_scored",
+        "a": [
+          {"value": 32, "element": 120},
+          {"value": 24, "element": 115},
+          {"value": 21, "element": 107}
+        ],
+        "h": [
+          {"value": 28, "element": 15},
+          {"value": 22, "element": 8},
+          {"value": 19, "element": 25}
+        ]
+      },
+      {
+        "identifier": "assists",
+        "a": [
+          {"value": 9, "element": 120},
+          {"value": 5, "element": 115},
+          {"value": 3, "element": 107}
+        ],
+        "h": [
+          {"value": 8, "element": 15},
+          {"value": 6, "element": 8},
+          {"value": 4, "element": 25}
+        ]
+      },
+      {
+        "identifier": "rebounds",
+        "a": [
+          {"value": 11, "element": 107},
+          {"value": 8, "element": 120},
+          {"value": 7, "element": 115}
+        ],
+        "h": [
+          {"value": 10, "element": 25},
+          {"value": 9, "element": 15},
+          {"value": 6, "element": 8}
+        ]
+      },
+      {
+        "identifier": "blocks",
+        "a": [
+          {"value": 2, "element": 107}
+        ],
+        "h": [
+          {"value": 1, "element": 25}
+        ]
+      },
+      {
+        "identifier": "steals",
+        "a": [
+          {"value": 2, "element": 120},
+          {"value": 1, "element": 115}
+        ],
+        "h": [
+          {"value": 2, "element": 8},
+          {"value": 1, "element": 15}
+        ]
+      },
+      {
+        "identifier": "minutes",
+        "a": [
+          {"value": 39, "element": 120},
+          {"value": 37, "element": 115},
+          {"value": 35, "element": 107}
+        ],
+        "h": [
+          {"value": 38, "element": 15},
+          {"value": 36, "element": 8},
+          {"value": 33, "element": 25}
+        ]
+      }
+    ],
+    "team_h_difficulty": 4,
+    "team_a_difficulty": 2,
+    "pulse_id": 22500157,
+    "arena_name": "State Farm Arena",
+    "arena_city": "Atlanta",
+    "arena_state": "Georgia"
+  },
+  {
+    "code": 22500158,
+    "event": 15,
+    "finished": false,
+    "id": 97,
+    "kickoff_time": "2025-11-09T00:00:00Z",
+    "minutes": 0,
+    "provisional_start_time": false,
+    "started": false,
+    "team_a": 5,
+    "team_a_score": null,
+    "team_h": 7,
+    "team_h_score": null,
+    "stats": [],
+    "team_h_difficulty": 3,
+    "team_a_difficulty": 3,
+    "pulse_id": 22500158,
+    "arena_name": "American Airlines Center",
+    "arena_city": "Dallas",
+    "arena_state": "Texas"
+  }
+]

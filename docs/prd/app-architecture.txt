@@ -1,0 +1,8 @@
+Take a role of a software architect, expert in REST and web access
+
+check [en.nbafantasy.nba.com](https://en.nbafantasy.nba.com/) site and its api
+
+I want to plan a system that can access the site and retrieve player data and analyze player based on custom metrics and parameters
+Credentials are available in .env
+
+Use mcp and Scan the site and network connections and requests, can I create an app that queries the site for data?

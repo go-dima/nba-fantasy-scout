@@ -1,0 +1,4 @@
+The user should be able to view it's current roster and see currnet player stats (total points, games played, games missed, price, points per games, true value)
+The user should be able to search for players by name and get see their extended data
+
+This app will bu started locally, and the credentials will be provided using a .env file
