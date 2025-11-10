@@ -1,749 +1,419 @@
-# Step 004: Controller & Frontend Integration
+# Step 004: Weekly Schedule Display
 
-**Estimated Time**: 6-8 hours
+**Estimated Time**: 2-3 hours
 **Prerequisites**: Steps 001, 002, 003 complete
-**Goal**: Integrate calculations with roster endpoint and build frontend UI to display roster with calculated stats
+**Goal**: Display user's roster with weekly game schedule in a simple table format
 
 ---
 
 ## Overview
 
 This step implements:
-- Enhanced roster controller with calculated stats
-- Frontend auth flow (login, cookie storage)
-- Roster display component with player cards
+- Weekly schedule table showing roster players and their games for the next 7 days
+- Hook for fetching roster data and upcoming fixtures
+- Integration with existing cookie-based authentication
 - Loading and error states
 
----
-
-## Part 1: Backend Integration (2-3 hours)
-
-### Files to Modify
-
-#### 1. `backend/src/controllers/roster.controller.ts`
-
-Update to include calculated stats:
-
-```typescript
-import { Request, Response } from 'express';
-import { NBAApiService } from '../services/nba-api.service';
-import { calculatePlayerStats } from '../utils/calculations';
-import { PlayerGameHistory } from '../types/calculations.types';
-
-/**
- * GET /api/roster
- * Get user's roster with calculated statistics
- */
-export const getRoster = async (req: Request, res: Response) => {
-  try {
-    const { cookies, teamId } = req.body;
-
-    if (!cookies || !teamId) {
-      return res.status(400).json({
-        error: 'Missing data',
-        message: 'Cookies and teamId are required',
-      });
-    }
-
-    console.log('📊 Fetching roster for team:', teamId);
-
-    const apiClient = new NBAApiService(cookies);
-
-    // Fetch roster and bootstrap data
-    const [rosterData, bootstrapData] = await Promise.all([
-      apiClient.getRoster(teamId),
-      apiClient.getBootstrapData(),
-    ]);
-
-    // Create maps for quick lookup
-    const playerMap = new Map(bootstrapData.elements.map(p => [p.id, p]));
-    const teamMap = new Map(bootstrapData.teams.map(t => [t.id, t]));
-
-    console.log('📈 Fetching player histories...');
-
-    // Fetch history for all players in roster
-    const historyPromises = rosterData.picks.map(async pick => {
-      try {
-        const summary = await apiClient.getPlayerSummary(pick.element);
-        return {
-          playerId: pick.element,
-          history: summary.history as PlayerGameHistory[],
-        };
-      } catch (error) {
-        console.error(`Failed to fetch history for player ${pick.element}:`, error);
-        return {
-          playerId: pick.element,
-          history: [],
-        };
-      }
-    });
-
-    const histories = await Promise.all(historyPromises);
-    const historyMap = new Map(histories.map(h => [h.playerId, h.history]));
-
-    console.log('🔢 Calculating statistics...');
-
-    // Enrich picks with player data and calculated stats
-    const enrichedPicks = rosterData.picks.map(pick => {
-      const player = playerMap.get(pick.element);
-      const team = teamMap.get(player?.team || 0);
-      const history = historyMap.get(pick.element) || [];
-
-      // Calculate stats
-      const stats = calculatePlayerStats(history, pick.selling_price);
-
-      return {
-        position: pick.position,
-        multiplier: pick.multiplier,
-        isCaptain: pick.is_captain,
-        isViceCaptain: pick.is_vice_captain,
-        sellingPrice: pick.selling_price / 10, // Convert to millions
-        purchasePrice: pick.purchase_price / 10,
-        player: {
-          id: player?.id || 0,
-          firstName: player?.first_name || '',
-          lastName: player?.second_name || '',
-          webName: player?.web_name || '',
-          elementType: pick.element_type,
-          team: {
-            id: team?.id || 0,
-            name: team?.name || '',
-            shortName: team?.short_name || '',
-          },
-        },
-        stats,
-      };
-    });
-
-    // Sort by position (starters first, then bench)
-    enrichedPicks.sort((a, b) => a.position - b.position);
-
-    console.log('✅ Roster data prepared');
-
-    res.json({
-      picks: enrichedPicks,
-      transfers: {
-        cost: rosterData.transfers.cost / 10,
-        limit: rosterData.transfers.limit,
-        made: rosterData.transfers.made,
-        bank: rosterData.transfers.bank / 10,
-        value: rosterData.transfers.value / 10,
-      },
-      lastUpdated: rosterData.picks_last_updated,
-    });
-  } catch (error) {
-    console.error('❌ Roster fetch error:', error);
-    res.status(500).json({
-      error: 'Failed to fetch roster',
-      message: (error as Error).message,
-    });
-  }
-};
-```
+**Note**: This is a simplified approach that uses the existing backend proxy and cookie-based authentication. No login form or complex state management needed.
 
 ---
 
-## Part 2: Frontend Authentication (2-3 hours)
+## Part 1: Create Components (1-2 hours)
 
 ### Files to Create
 
-#### 1. `frontend/src/types/api.types.ts`
+#### 1. `frontend/src/components/WeeklyScheduleTable.tsx`
 
 Create new file:
 
 ```typescript
-export interface AuthResponse {
-  success: boolean;
-  teamId: number;
-  cookies: any[];
-  message: string;
+import { Team } from '../types/nba.types';
+
+export interface GameInfo {
+  opponent: Team;
+  isHome: boolean;
+  kickoffTime: string;
 }
 
-export interface PlayerStats {
-  gamesPlayed: number;
-  gamesMissed: number;
-  totalPoints: number;
-  pointsPerGame: number;
-  trueValue: number;
-  currentPrice: number;
-  consistency: number;
-  form: number;
+export interface PlayerSchedule {
+  playerId: number;
+  playerName: string;
+  teamName: string;
+  position: string;
+  gamesByDay: Record<string, GameInfo | null>; // ISO date string as key
 }
 
-export interface Player {
-  id: number;
-  firstName: string;
-  lastName: string;
-  webName: string;
-  elementType: number;
-  team: {
-    id: number;
-    name: string;
-    shortName: string;
-  };
+interface WeeklyScheduleTableProps {
+  schedule: PlayerSchedule[];
+  weekDays: string[]; // Array of ISO date strings
+  isLoading: boolean;
+  error: string | null;
 }
 
-export interface RosterPick {
-  position: number;
-  multiplier: number;
-  isCaptain: boolean;
-  isViceCaptain: boolean;
-  sellingPrice: number;
-  purchasePrice: number;
-  player: Player;
-  stats: PlayerStats;
-}
+export const WeeklyScheduleTable = ({
+  schedule,
+  weekDays,
+  isLoading,
+  error,
+}: WeeklyScheduleTableProps) => {
+  if (isLoading) {
+    return (
+      <div className="text-center py-12">
+        <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500 mb-4"></div>
+        <p className="text-gray-400">Loading weekly schedule...</p>
+      </div>
+    );
+  }
 
-export interface TransferInfo {
-  cost: number;
-  limit: number;
-  made: number;
-  bank: number;
-  value: number;
-}
+  if (error) {
+    return (
+      <div className="bg-red-900 border border-red-700 text-red-200 px-4 py-3 rounded">
+        <p className="font-semibold">Failed to load schedule</p>
+        <p className="text-sm">{error}</p>
+      </div>
+    );
+  }
 
-export interface RosterResponse {
-  picks: RosterPick[];
-  transfers: TransferInfo;
-  lastUpdated: string;
-}
+  if (schedule.length === 0) {
+    return (
+      <div className="bg-gray-800 rounded-lg p-4">
+        <p className="text-gray-400 text-sm">No roster data available.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-gray-800 rounded-lg p-4 overflow-x-auto">
+      <h2 className="text-2xl font-bold text-white mb-4">Weekly Schedule</h2>
+      <table className="w-full min-w-max text-left">
+        <thead>
+          <tr className="border-b border-gray-700">
+            <th className="py-3 px-4 text-gray-300 font-semibold sticky left-0 bg-gray-800 z-10">
+              Player
+            </th>
+            {weekDays.map((day) => {
+              const date = new Date(day);
+              const dayName = date.toLocaleDateString('en-US', { weekday: 'short' });
+              const dateStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+              return (
+                <th key={day} className="py-3 px-4 text-gray-300 font-semibold text-center">
+                  <div>{dayName}</div>
+                  <div className="text-xs text-gray-500">{dateStr}</div>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {schedule.map((player) => (
+            <tr key={player.playerId} className="border-b border-gray-700 hover:bg-gray-750">
+              <td className="py-3 px-4 sticky left-0 bg-gray-800 z-10">
+                <div className="font-semibold text-white">{player.playerName}</div>
+                <div className="text-sm text-gray-400">
+                  {player.teamName} • {player.position}
+                </div>
+              </td>
+              {weekDays.map((day) => {
+                const game = player.gamesByDay[day];
+                if (!game) {
+                  return (
+                    <td key={day} className="py-3 px-4 text-center">
+                      <div className="text-gray-600">-</div>
+                    </td>
+                  );
+                }
+
+                const time = new Date(game.kickoffTime).toLocaleTimeString('en-US', {
+                  hour: 'numeric',
+                  minute: '2-digit',
+                });
+
+                return (
+                  <td key={day} className="py-3 px-4 text-center bg-blue-900/20">
+                    <div className="text-white font-semibold">
+                      {game.isHome ? 'vs' : '@'} {game.opponent.short_name}
+                    </div>
+                    <div className="text-xs text-gray-400">{time}</div>
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
 ```
 
-#### 2. `frontend/src/services/api.ts`
+---
 
-Update to add auth and roster methods:
+## Part 2: Create Data Hook (1 hour)
 
-```typescript
-import axios, { AxiosInstance, AxiosError } from 'axios';
-import { AuthResponse, RosterResponse } from '../types/api.types';
+### Files to Create
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001';
-
-const apiClient: AxiosInstance = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: 30000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  withCredentials: true,
-});
-
-export interface HealthCheckResponse {
-  status: string;
-  message: string;
-  timestamp: string;
-}
-
-export interface ApiError {
-  message: string;
-  status?: number;
-}
-
-export const checkHealth = async (): Promise<HealthCheckResponse> => {
-  try {
-    const response = await apiClient.get<HealthCheckResponse>('/api/health');
-    return response.data;
-  } catch (error) {
-    const axiosError = error as AxiosError;
-    throw {
-      message: axiosError.message,
-      status: axiosError.response?.status,
-    } as ApiError;
-  }
-};
-
-export const login = async (
-  username: string,
-  password: string
-): Promise<AuthResponse> => {
-  try {
-    const response = await apiClient.post<AuthResponse>('/api/auth/login', {
-      username,
-      password,
-    });
-    return response.data;
-  } catch (error) {
-    const axiosError = error as AxiosError;
-    throw {
-      message: axiosError.response?.data?.message || axiosError.message,
-      status: axiosError.response?.status,
-    } as ApiError;
-  }
-};
-
-export const getRoster = async (
-  cookies: any[],
-  teamId: number
-): Promise<RosterResponse> => {
-  try {
-    const response = await apiClient.post<RosterResponse>('/api/roster', {
-      cookies,
-      teamId,
-    });
-    return response.data;
-  } catch (error) {
-    const axiosError = error as AxiosError;
-    throw {
-      message: axiosError.response?.data?.message || axiosError.message,
-      status: axiosError.response?.status,
-    } as ApiError;
-  }
-};
-
-export default apiClient;
-```
-
-#### 3. `frontend/src/hooks/useAuth.ts`
+#### 1. `frontend/src/hooks/useWeeklySchedule.ts`
 
 Create new file:
 
 ```typescript
 import { useState, useEffect } from 'react';
-import { login as apiLogin } from '../services/api';
+import { NBAApiService } from '../services/nba-api.service';
+import { PlayerSchedule, GameInfo } from '../components/WeeklyScheduleTable';
+import { Team } from '../types/nba.types';
 
-interface AuthState {
-  isAuthenticated: boolean;
-  teamId: number | null;
-  cookies: any[] | null;
+interface WeeklyScheduleState {
+  schedule: PlayerSchedule[];
+  weekDays: string[];
   isLoading: boolean;
   error: string | null;
 }
 
-export const useAuth = () => {
-  const [authState, setAuthState] = useState<AuthState>({
-    isAuthenticated: false,
-    teamId: null,
-    cookies: null,
+/**
+ * Hook to fetch and process weekly game schedule for roster players
+ */
+export const useWeeklySchedule = (teamId: number | null) => {
+  const [state, setState] = useState<WeeklyScheduleState>({
+    schedule: [],
+    weekDays: [],
     isLoading: true,
     error: null,
   });
 
-  // Load auth from localStorage on mount
   useEffect(() => {
-    const storedAuth = localStorage.getItem('nba_auth');
-    if (storedAuth) {
+    if (!teamId) {
+      setState({
+        schedule: [],
+        weekDays: [],
+        isLoading: false,
+        error: 'No team ID provided',
+      });
+      return;
+    }
+
+    const fetchSchedule = async () => {
+      setState((prev) => ({ ...prev, isLoading: true, error: null }));
+
       try {
-        const { teamId, cookies } = JSON.parse(storedAuth);
-        setAuthState({
-          isAuthenticated: true,
-          teamId,
-          cookies,
+        const apiClient = new NBAApiService();
+
+        console.log('📊 Fetching roster and bootstrap data...');
+
+        // Fetch roster and bootstrap data in parallel
+        const [rosterData, bootstrapData] = await Promise.all([
+          apiClient.getRoster(teamId),
+          apiClient.getBootstrapData(),
+        ]);
+
+        console.log('📅 Fetching player fixtures...');
+
+        // Create lookup maps
+        const playerMap = new Map(bootstrapData.elements.map((p) => [p.id, p]));
+        const teamMap = new Map(bootstrapData.teams.map((t) => [t.id, t]));
+
+        // Get next 7 days (starting from today)
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const weekDays: string[] = [];
+        for (let i = 0; i < 7; i++) {
+          const day = new Date(today);
+          day.setDate(today.getDate() + i);
+          weekDays.push(day.toISOString().split('T')[0]);
+        }
+
+        const endDate = new Date(today);
+        endDate.setDate(today.getDate() + 7);
+
+        // Fetch fixtures for all roster players
+        const fixturePromises = rosterData.picks.map(async (pick) => {
+          try {
+            const summary = await apiClient.getPlayerSummary(pick.element);
+            const player = playerMap.get(pick.element);
+            const team = teamMap.get(player?.team || 0);
+
+            if (!player || !team) {
+              return null;
+            }
+
+            // Filter fixtures to next 7 days
+            const upcomingFixtures = summary.fixtures.filter((fixture) => {
+              const fixtureDate = new Date(fixture.kickoff_time);
+              return fixtureDate >= today && fixtureDate < endDate;
+            });
+
+            // Group fixtures by day
+            const gamesByDay: Record<string, GameInfo | null> = {};
+            weekDays.forEach((day) => {
+              gamesByDay[day] = null;
+            });
+
+            upcomingFixtures.forEach((fixture) => {
+              const fixtureDate = new Date(fixture.kickoff_time);
+              const dayKey = fixtureDate.toISOString().split('T')[0];
+
+              const opponentTeamId = fixture.is_home ? fixture.team_a : fixture.team_h;
+              const opponentTeam = teamMap.get(opponentTeamId);
+
+              if (opponentTeam && gamesByDay.hasOwnProperty(dayKey)) {
+                gamesByDay[dayKey] = {
+                  opponent: opponentTeam,
+                  isHome: fixture.is_home,
+                  kickoffTime: fixture.kickoff_time,
+                };
+              }
+            });
+
+            return {
+              playerId: player.id,
+              playerName: player.web_name,
+              teamName: team.short_name,
+              position: player.element_type === 1 ? 'F' : 'G',
+              gamesByDay,
+            };
+          } catch (error) {
+            console.error(`Failed to fetch fixtures for player ${pick.element}:`, error);
+            return null;
+          }
+        });
+
+        const schedules = await Promise.all(fixturePromises);
+        const validSchedules = schedules.filter((s): s is PlayerSchedule => s !== null);
+
+        console.log('✅ Weekly schedule loaded');
+
+        setState({
+          schedule: validSchedules,
+          weekDays,
           isLoading: false,
           error: null,
         });
       } catch (error) {
-        console.error('Failed to parse stored auth:', error);
-        localStorage.removeItem('nba_auth');
-        setAuthState(prev => ({ ...prev, isLoading: false }));
+        console.error('❌ Failed to fetch weekly schedule:', error);
+        setState({
+          schedule: [],
+          weekDays: [],
+          isLoading: false,
+          error: (error as Error).message,
+        });
       }
-    } else {
-      setAuthState(prev => ({ ...prev, isLoading: false }));
-    }
-  }, []);
+    };
 
-  const login = async (username: string, password: string) => {
-    setAuthState(prev => ({ ...prev, isLoading: true, error: null }));
+    fetchSchedule();
+  }, [teamId]);
 
-    try {
-      const response = await apiLogin(username, password);
-
-      const authData = {
-        teamId: response.teamId,
-        cookies: response.cookies,
-      };
-
-      // Store in localStorage
-      localStorage.setItem('nba_auth', JSON.stringify(authData));
-
-      setAuthState({
-        isAuthenticated: true,
-        teamId: response.teamId,
-        cookies: response.cookies,
-        isLoading: false,
-        error: null,
-      });
-
-      return response;
-    } catch (error: any) {
-      setAuthState(prev => ({
-        ...prev,
-        isLoading: false,
-        error: error.message || 'Authentication failed',
-      }));
-      throw error;
-    }
-  };
-
-  const logout = () => {
-    localStorage.removeItem('nba_auth');
-    setAuthState({
-      isAuthenticated: false,
-      teamId: null,
-      cookies: null,
-      isLoading: false,
-      error: null,
-    });
-  };
-
-  return {
-    ...authState,
-    login,
-    logout,
-  };
+  return state;
 };
 ```
 
 ---
 
-## Part 3: Frontend Roster Display (2-3 hours)
+## Part 3: Update App (15 minutes)
 
-### Files to Create
+### Update `frontend/src/App.tsx`
 
-#### 1. `frontend/src/components/PlayerCard.tsx`
-
-Create new file:
+Replace the roster placeholder section with the weekly schedule table:
 
 ```typescript
-import { RosterPick } from '../types/api.types';
-
-interface PlayerCardProps {
-  pick: RosterPick;
-}
-
-export const PlayerCard = ({ pick }: PlayerCardProps) => {
-  const { player, stats, multiplier, isCaptain, isViceCaptain, sellingPrice } = pick;
-  const isStarter = multiplier === 1;
-
-  return (
-    <div
-      className={`bg-gray-800 rounded-lg p-4 border-2 ${
-        isStarter ? 'border-green-500' : 'border-gray-600'
-      }`}
-    >
-      {/* Header */}
-      <div className="flex justify-between items-start mb-3">
-        <div>
-          <h3 className="text-lg font-bold text-white">
-            {player.webName}
-            {isCaptain && <span className="ml-2 text-yellow-400">(C)</span>}
-            {isViceCaptain && <span className="ml-2 text-gray-400">(VC)</span>}
-          </h3>
-          <p className="text-sm text-gray-400">
-            {player.team.shortName} • {player.elementType === 1 ? 'F' : 'G'}
-          </p>
-        </div>
-        <div className="text-right">
-          <p className="text-xl font-bold text-green-400">${sellingPrice}M</p>
-          <p className="text-xs text-gray-500">
-            {isStarter ? 'Starting' : 'Bench'}
-          </p>
-        </div>
-      </div>
-
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-gray-900 rounded p-2">
-          <p className="text-xs text-gray-400">Total Points</p>
-          <p className="text-lg font-bold text-white">{stats.totalPoints}</p>
-        </div>
-
-        <div className="bg-gray-900 rounded p-2">
-          <p className="text-xs text-gray-400">PPG</p>
-          <p className="text-lg font-bold text-white">{stats.pointsPerGame}</p>
-        </div>
-
-        <div className="bg-gray-900 rounded p-2">
-          <p className="text-xs text-gray-400">Games</p>
-          <p className="text-lg font-bold text-white">
-            {stats.gamesPlayed}
-            {stats.gamesMissed > 0 && (
-              <span className="text-red-400 text-sm"> (-{stats.gamesMissed})</span>
-            )}
-          </p>
-        </div>
-
-        <div className="bg-gray-900 rounded p-2">
-          <p className="text-xs text-gray-400">True Value</p>
-          <p className="text-lg font-bold text-blue-400">{stats.trueValue}</p>
-        </div>
-
-        <div className="bg-gray-900 rounded p-2">
-          <p className="text-xs text-gray-400">Form</p>
-          <p className="text-lg font-bold text-purple-400">{stats.form}</p>
-        </div>
-
-        <div className="bg-gray-900 rounded p-2">
-          <p className="text-xs text-gray-400">Consistency</p>
-          <p className="text-lg font-bold text-orange-400">
-            {stats.consistency.toFixed(1)}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-};
-```
-
-#### 2. `frontend/src/components/LoginForm.tsx`
-
-Create new file:
-
-```typescript
-import { useState, FormEvent } from 'react';
-
-interface LoginFormProps {
-  onLogin: (username: string, password: string) => Promise<void>;
-  isLoading: boolean;
-  error: string | null;
-}
-
-export const LoginForm = ({ onLogin, isLoading, error }: LoginFormProps) => {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    await onLogin(username, password);
-  };
-
-  return (
-    <div className="max-w-md mx-auto bg-gray-800 rounded-lg p-6">
-      <h2 className="text-2xl font-bold text-white mb-4">Login</h2>
-
-      {error && (
-        <div className="bg-red-900 border border-red-700 text-red-200 px-4 py-3 rounded mb-4">
-          {error}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit}>
-        <div className="mb-4">
-          <label className="block text-gray-300 mb-2" htmlFor="username">
-            Email
-          </label>
-          <input
-            id="username"
-            type="email"
-            value={username}
-            onChange={e => setUsername(e.target.value)}
-            className="w-full px-4 py-2 bg-gray-700 text-white rounded border border-gray-600 focus:outline-none focus:border-blue-500"
-            required
-            disabled={isLoading}
-          />
-        </div>
-
-        <div className="mb-6">
-          <label className="block text-gray-300 mb-2" htmlFor="password">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            className="w-full px-4 py-2 bg-gray-700 text-white rounded border border-gray-600 focus:outline-none focus:border-blue-500"
-            required
-            disabled={isLoading}
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isLoading ? 'Logging in...' : 'Login'}
-        </button>
-      </form>
-
-      <p className="text-gray-400 text-sm mt-4 text-center">
-        Note: This uses your NBA Fantasy credentials
-      </p>
-    </div>
-  );
-};
-```
-
-#### 3. `frontend/src/components/RosterView.tsx`
-
-Create new file:
-
-```typescript
-import { useQuery } from '@tanstack/react-query';
-import { getRoster } from '../services/api';
-import { PlayerCard } from './PlayerCard';
-import { RosterResponse } from '../types/api.types';
-
-interface RosterViewProps {
-  cookies: any[];
-  teamId: number;
-}
-
-export const RosterView = ({ cookies, teamId }: RosterViewProps) => {
-  const { data, isLoading, isError, error } = useQuery<RosterResponse, Error>({
-    queryKey: ['roster', teamId],
-    queryFn: () => getRoster(cookies, teamId),
-    staleTime: 5 * 60 * 1000, // 5 minutes
-  });
-
-  if (isLoading) {
-    return (
-      <div className="text-center py-12">
-        <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
-        <p className="text-gray-400 mt-4">Loading roster...</p>
-      </div>
-    );
-  }
-
-  if (isError) {
-    return (
-      <div className="bg-red-900 border border-red-700 text-red-200 px-4 py-3 rounded">
-        <p className="font-semibold">Failed to load roster</p>
-        <p className="text-sm">{error?.message}</p>
-      </div>
-    );
-  }
-
-  if (!data) {
-    return null;
-  }
-
-  const starters = data.picks.filter(p => p.multiplier === 1);
-  const bench = data.picks.filter(p => p.multiplier === 0);
-
-  return (
-    <div>
-      {/* Team Summary */}
-      <div className="bg-gray-800 rounded-lg p-4 mb-6">
-        <h2 className="text-xl font-bold text-white mb-3">Team Summary</h2>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div>
-            <p className="text-gray-400 text-sm">Team Value</p>
-            <p className="text-2xl font-bold text-green-400">
-              ${data.transfers.value}M
-            </p>
-          </div>
-          <div>
-            <p className="text-gray-400 text-sm">In Bank</p>
-            <p className="text-2xl font-bold text-blue-400">
-              ${data.transfers.bank}M
-            </p>
-          </div>
-          <div>
-            <p className="text-gray-400 text-sm">Transfers</p>
-            <p className="text-2xl font-bold text-white">
-              {data.transfers.made} / {data.transfers.limit}
-            </p>
-          </div>
-          <div>
-            <p className="text-gray-400 text-sm">Transfer Cost</p>
-            <p className="text-2xl font-bold text-orange-400">
-              {data.transfers.cost} pts
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Starting Lineup */}
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-white mb-4">
-          Starting Lineup ({starters.length})
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {starters.map(pick => (
-            <PlayerCard key={pick.player.id} pick={pick} />
-          ))}
-        </div>
-      </div>
-
-      {/* Bench */}
-      <div>
-        <h2 className="text-2xl font-bold text-white mb-4">
-          Bench ({bench.length})
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {bench.map(pick => (
-            <PlayerCard key={pick.player.id} pick={pick} />
-          ))}
-        </div>
-      </div>
-
-      {/* Last Updated */}
-      <p className="text-gray-500 text-sm mt-6 text-center">
-        Last updated: {new Date(data.lastUpdated).toLocaleString()}
-      </p>
-    </div>
-  );
-};
-```
-
-#### 4. `frontend/src/App.tsx`
-
-Update to integrate everything:
-
-```typescript
-import { useQuery } from '@tanstack/react-query';
-import { checkHealth, HealthCheckResponse, ApiError } from './services/api';
-import { useAuth } from './hooks/useAuth';
-import { LoginForm } from './components/LoginForm';
-import { RosterView } from './components/RosterView';
+import { useState, useEffect } from 'react';
+import { NBAApiService } from './services/nba-api.service';
+import { WeeklyScheduleTable } from './components/WeeklyScheduleTable';
+import { useWeeklySchedule } from './hooks/useWeeklySchedule';
 import './App.css';
 
 function App() {
-  const { data: healthData } = useQuery<HealthCheckResponse, ApiError>({
-    queryKey: ['health'],
-    queryFn: checkHealth,
-    refetchInterval: 30000,
-  });
+  const [cookieStatus, setCookieStatus] = useState<'not_set' | 'checking' | 'valid' | 'invalid'>('not_set');
+  const [teamId, setTeamId] = useState<number | null>(null);
 
-  const { isAuthenticated, teamId, cookies, isLoading, error, login, logout } = useAuth();
+  useEffect(() => {
+    // Verify authentication through backend proxy
+    const verifyAuth = async () => {
+      setCookieStatus('checking');
 
-  const handleLogin = async (username: string, password: string) => {
-    await login(username, password);
-  };
+      try {
+        const apiClient = new NBAApiService();
+        const id = await apiClient.verifyAuth();
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-gray-900 text-white flex items-center justify-center">
-        <p>Loading...</p>
-      </div>
-    );
-  }
+        if (id) {
+          setCookieStatus('valid');
+          setTeamId(id);
+        } else {
+          setCookieStatus('invalid');
+        }
+      } catch (error) {
+        console.error('Auth check failed:', error);
+        setCookieStatus('invalid');
+      }
+    };
+
+    verifyAuth();
+  }, []);
+
+  // Fetch weekly schedule
+  const { schedule, weekDays, isLoading, error } = useWeeklySchedule(teamId);
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
       <div className="container mx-auto px-4 py-8">
         {/* Header */}
-        <div className="flex justify-between items-center mb-6">
-          <div>
-            <h1 className="text-4xl font-heading font-bold uppercase tracking-wider">
-              NBA Fantasy Scout
-            </h1>
-            <p className="text-gray-400">Your advanced player analysis tool</p>
-          </div>
+        <h1 className="text-4xl font-heading font-bold uppercase tracking-wider mb-4">
+          NBA Fantasy Scout
+        </h1>
+        <p className="text-gray-400 mb-6">
+          Your advanced player analysis tool
+        </p>
 
-          {isAuthenticated && (
-            <button
-              onClick={logout}
-              className="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded"
-            >
-              Logout
-            </button>
+        {/* Cookie Status */}
+        <div className="bg-gray-800 rounded-lg p-4 mb-6">
+          <h2 className="text-xl font-semibold mb-2">Authentication Status</h2>
+
+          {cookieStatus === 'not_set' && (
+            <div className="text-gray-400">
+              <p className="mb-2">⚠️ Backend not running or cookie not configured</p>
+              <div className="bg-gray-900 rounded p-3 text-sm">
+                <p className="font-semibold mb-2">To get started:</p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>Make sure backend server is running (<code className="text-blue-400">cd backend && npm start</code>)</li>
+                  <li>Ensure backend/.env has your NBA Fantasy cookie</li>
+                </ol>
+                <p className="mt-3 text-gray-500">
+                  See <code>docs/steps/002-client-and-auth.md</code> for detailed instructions
+                </p>
+              </div>
+            </div>
+          )}
+
+          {cookieStatus === 'checking' && (
+            <div className="flex items-center text-blue-400">
+              <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-blue-500 mr-2"></div>
+              <p>Verifying cookie...</p>
+            </div>
+          )}
+
+          {cookieStatus === 'valid' && teamId && (
+            <div className="text-green-400">
+              <p className="font-semibold">✓ Authenticated</p>
+              <p className="text-sm text-gray-400">Team ID: {teamId}</p>
+            </div>
+          )}
+
+          {cookieStatus === 'invalid' && (
+            <div className="text-red-400">
+              <p className="font-semibold">❌ Cookie invalid or expired</p>
+              <p className="text-sm mt-1">
+                Your cookie may have expired. Extract a new one from your browser.
+              </p>
+            </div>
           )}
         </div>
 
-        {/* Backend Status */}
-        {healthData && (
-          <div className="bg-gray-800 rounded-lg p-3 mb-6">
-            <p className="text-sm text-green-400">✓ Backend Connected</p>
-          </div>
-        )}
-
-        {/* Main Content */}
-        {!isAuthenticated ? (
-          <LoginForm onLogin={handleLogin} isLoading={isLoading} error={error} />
-        ) : (
-          cookies && teamId && <RosterView cookies={cookies} teamId={teamId} />
+        {/* Weekly Schedule */}
+        {cookieStatus === 'valid' && teamId && (
+          <WeeklyScheduleTable
+            schedule={schedule}
+            weekDays={weekDays}
+            isLoading={isLoading}
+            error={error}
+          />
         )}
       </div>
     </div>
@@ -761,7 +431,7 @@ export default App;
 
 ```bash
 cd backend
-npm run dev
+npm start
 ```
 
 ### 2. Start Frontend
@@ -774,138 +444,134 @@ npm run dev
 ### 3. Test Flow
 
 1. Open `http://localhost:5173`
-2. Should see login form
-3. Enter NBA Fantasy credentials
-4. Click "Login" (will take 10-30 seconds)
-5. Should see roster with player cards
-6. Verify stats are displayed for each player
-7. Test logout button
+2. Should see "✓ Authenticated" with team ID
+3. Loading spinner appears while fetching schedule
+4. Weekly schedule table appears with:
+   - Roster players in rows
+   - 7 days of the week in columns
+   - Games showing opponent and time
+   - Home games: "vs TEAM"
+   - Away games: "@ TEAM"
+   - Empty cells for days without games
 
-### 4. Verify Calculations
+### 4. Verify Data
 
-Check that each player card shows:
-- Total Points
-- Points Per Game (PPG)
-- Games Played (with missed games in red)
-- True Value (points per million)
-- Form (recent performance)
-- Consistency (lower is better)
+Check that:
+- All 10 roster players appear
+- Games are correctly mapped to days
+- Home/away indicators are correct
+- Game times display in local timezone
+- Blue background highlights cells with games
 
 ---
 
 ## Success Criteria
 
-- [ ] Backend roster endpoint returns calculated stats
-- [ ] Frontend login form works
-- [ ] Authentication stores cookies in localStorage
-- [ ] Roster loads after login
-- [ ] Player cards display all statistics
-- [ ] Starting lineup separated from bench
-- [ ] Team summary shows value, bank, transfers
-- [ ] Logout button clears authentication
-- [ ] Loading states shown during async operations
-- [ ] Error states handled gracefully
-- [ ] All TypeScript types correct
+- [ ] Weekly schedule table displays correctly
+- [ ] Shows roster players with team and position
+- [ ] 7-day columns with dates
+- [ ] Games show opponent team abbreviation
+- [ ] Home/away indicator (vs/@) works
+- [ ] Game times displayed
+- [ ] Blue highlight for scheduled games
+- [ ] Gray/empty for days without games
+- [ ] Horizontal scroll works on mobile
+- [ ] Loading state shows during fetch
+- [ ] Error state handled gracefully
 - [ ] No console errors
+- [ ] No TypeScript errors
 
 ---
 
 ## Troubleshooting
 
-### Login takes too long
+### Table not displaying
 
-- Puppeteer authentication can take 10-30 seconds
-- Add loading message to inform user
+- Check browser console for errors
+- Verify cookie is still valid
+- Check Network tab for API request failures
 
-### Roster fails to load
+### Games missing
 
-- Check backend logs for errors
-- Verify cookies are valid
-- Check teamId is correct
+- Some players may not have fixtures in next 7 days
+- This is expected - table will show empty cells
+- Verify date filtering logic is correct
 
-### Stats showing as 0
+### Wrong opponents
 
-- Verify player history endpoint is working
-- Check calculation functions
-- Look for errors in backend logs
+- Check fixture.is_home to determine opponent
+- Home game: opponent is team_a
+- Away game: opponent is team_h
 
-### TypeScript errors
+### Performance issues
 
-```bash
-# Frontend
-cd frontend
-npm run build
-
-# Backend
-cd backend
-npm run build
-```
+- Loading 10 player fixtures takes ~5-10 seconds
+- This is normal - separate API request per player
+- Consider caching in future
 
 ---
 
 ## Project Structure After This Step
 
 ```
-nba-fantasy-scout/
-├── backend/
-│   └── src/
-│       ├── controllers/
-│       │   └── roster.controller.ts     ✅ Modified
-│       └── ...
-├── frontend/
-│   └── src/
-│       ├── types/
-│       │   └── api.types.ts            ✅ Created
-│       ├── services/
-│       │   └── api.ts                  ✅ Modified
-│       ├── hooks/
-│       │   └── useAuth.ts              ✅ Created
-│       ├── components/
-│       │   ├── PlayerCard.tsx          ✅ Created
-│       │   ├── LoginForm.tsx           ✅ Created
-│       │   └── RosterView.tsx          ✅ Created
-│       └── App.tsx                     ✅ Modified
-└── docs/
-    └── steps/
-        ├── 001-app-skeleton.md
-        ├── 002-client-and-auth.md
-        ├── 003-calculations.md
-        └── 004-controller-and-frontend.md  (this file)
+frontend/
+├── src/
+│   ├── config/
+│   │   └── nba.config.ts
+│   ├── types/
+│   │   ├── nba.types.ts
+│   │   └── calculations.types.ts
+│   ├── services/
+│   │   └── nba-api.service.ts
+│   ├── utils/
+│   │   └── calculations.ts
+│   ├── hooks/
+│   │   └── useWeeklySchedule.ts      ✅ Created
+│   ├── components/
+│   │   └── WeeklyScheduleTable.tsx   ✅ Created
+│   ├── App.tsx                       ✅ Modified
+│   ├── App.css
+│   └── index.css
+├── .env
+├── .env.example
+├── tailwind.config.js
+└── package.json
 ```
 
 ---
 
 ## What We Accomplished
 
-✅ **Backend**:
-- Integrated calculation utilities with roster endpoint
-- Enhanced roster response with calculated stats
-- Added player history fetching
+✅ **Weekly Schedule View**:
+- Simple table layout showing games for the week
+- Easy to scan which players have games each day
+- Home/away indicators for quick reference
+- Game times for planning
 
-✅ **Frontend**:
-- Built authentication flow with login form
-- Implemented roster display with player cards
-- Created reusable UI components
-- Added loading and error states
-- Integrated localStorage for auth persistence
+✅ **Frontend-Only**:
+- Uses existing backend proxy
+- Cookie-based authentication
+- No complex state management
+- No additional dependencies
 
-✅ **User Flow**:
-- User can login with NBA Fantasy credentials
-- User sees their roster with all 10 players
-- Each player shows: points, PPG, games, true value, form, consistency
-- Starting lineup separated from bench
-- Team summary displays value and transfers
+✅ **User Flow Complete**:
+- User starts backend and frontend
+- Cookie authenticates automatically
+- Weekly schedule loads and displays
+- User can see all games at a glance
 
 ---
 
-## Next Steps (Future Enhancements)
+## Next Steps (Optional)
 
-Potential additions beyond basic user flow:
-- Player search functionality
-- Sorting and filtering roster
-- Transfer suggestions
-- Gameweek selector
-- Player comparison tool
-- Historical trends visualization
+Future enhancements:
+- Player statistics integration (from Step 003)
+- Sortable columns
+- Filter by position or team
+- Highlight current day
+- Add weekly summary (total games)
+- Export to calendar
 
-**The basic user flow (001.basic-user-flow.txt) is now complete!**
+---
+
+**Basic weekly schedule display is complete!** 🎉

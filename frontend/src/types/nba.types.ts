@@ -69,7 +69,7 @@ export interface PlayerFixture {
   minutes: number;
   provisional_start_time: boolean;
   kickoff_time: string;
-  event_name: string;
+  event_name?: string; // Optional - contains "Gameweek X - Day Y" format
   is_home: boolean;
   difficulty: number;
 }
@@ -83,6 +83,7 @@ export interface FixturesResponse {
   event: number;
   finished: boolean;
   kickoff_time: string;
+  event_name: string;
   team_a: number;
   team_a_score: number | null;
   team_h: number;

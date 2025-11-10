@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { NBAApiService } from './services/nba-api.service';
+import { WeeklyScheduleTable } from './components/WeeklyScheduleTable';
+import { useWeeklySchedule } from './hooks/useWeeklySchedule';
 import './App.css';
 
 function App() {
@@ -29,6 +31,20 @@ function App() {
 
     verifyAuth();
   }, []);
+
+  // Fetch weekly schedule
+  const {
+    schedule,
+    weekDays,
+    currentGameWeek,
+    gameWeekEvents,
+    canGoPrevious,
+    canGoNext,
+    goToPreviousWeek,
+    goToNextWeek,
+    isLoading,
+    error
+  } = useWeeklySchedule(teamId);
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
@@ -85,12 +101,21 @@ function App() {
           )}
         </div>
 
-        {/* Placeholder */}
-        <div className="bg-gray-800 rounded-lg p-4">
-          <p className="text-gray-400 text-sm">
-            Roster view will appear here...
-          </p>
-        </div>
+        {/* Weekly Schedule */}
+        {cookieStatus === 'valid' && teamId && (
+          <WeeklyScheduleTable
+            schedule={schedule}
+            weekDays={weekDays}
+            currentGameWeek={currentGameWeek}
+            gameWeekEvents={gameWeekEvents}
+            canGoPrevious={canGoPrevious}
+            canGoNext={canGoNext}
+            onPreviousWeek={goToPreviousWeek}
+            onNextWeek={goToNextWeek}
+            isLoading={isLoading}
+            error={error}
+          />
+        )}
       </div>
     </div>
   );
