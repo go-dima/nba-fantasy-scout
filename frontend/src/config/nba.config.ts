@@ -1,17 +1,17 @@
 /**
  * NBA Fantasy API Configuration
- * Single source of truth for all NBA Fantasy URLs
+ * Routes through local backend proxy to avoid CORS issues
  */
 export const NBA_CONFIG = {
-  // Base URL
-  BASE_URL: 'https://en.nbafantasy.nba.com',
+  // Base URL - local backend proxy
+  BASE_URL: 'http://localhost:3001',
 
   // API endpoints (relative paths)
   API: {
-    ME: '/api/me/',
+    ME: '/api/me',
     MY_TEAM: '/api/my-team',
-    BOOTSTRAP: '/api/bootstrap-static/',
+    BOOTSTRAP: '/api/bootstrap-static',
     ELEMENT_SUMMARY: '/api/element-summary',
-    FIXTURES: '/api/fixtures/',
+    FIXTURES: '/api/fixtures',
   },
 } as const;

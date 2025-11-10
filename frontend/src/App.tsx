@@ -1,8 +1,34 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { NBAApiService } from './services/nba-api.service';
 import './App.css';
 
 function App() {
   const [cookieStatus, setCookieStatus] = useState<'not_set' | 'checking' | 'valid' | 'invalid'>('not_set');
+  const [teamId, setTeamId] = useState<number | null>(null);
+
+  useEffect(() => {
+    // Verify authentication through backend proxy
+    const verifyAuth = async () => {
+      setCookieStatus('checking');
+
+      try {
+        const apiClient = new NBAApiService();
+        const id = await apiClient.verifyAuth();
+
+        if (id) {
+          setCookieStatus('valid');
+          setTeamId(id);
+        } else {
+          setCookieStatus('invalid');
+        }
+      } catch (error) {
+        console.error('Auth check failed:', error);
+        setCookieStatus('invalid');
+      }
+    };
+
+    verifyAuth();
+  }, []);
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
@@ -21,23 +47,41 @@ function App() {
 
           {cookieStatus === 'not_set' && (
             <div className="text-gray-400">
-              <p>Cookie not configured yet</p>
-              <p className="text-sm mt-2">
-                See step 002 for instructions on how to extract your cookie
-              </p>
+              <p className="mb-2">⚠️ Backend not running or cookie not configured</p>
+              <div className="bg-gray-900 rounded p-3 text-sm">
+                <p className="font-semibold mb-2">To get started:</p>
+                <ol className="list-decimal list-inside space-y-1">
+                  <li>Make sure backend server is running (<code className="text-blue-400">cd backend && npm start</code>)</li>
+                  <li>Ensure backend/.env has your NBA Fantasy cookie</li>
+                </ol>
+                <p className="mt-3 text-gray-500">
+                  See <code>docs/steps/002-client-and-auth.md</code> for detailed instructions
+                </p>
+              </div>
             </div>
           )}
 
           {cookieStatus === 'checking' && (
-            <p className="text-blue-400">Checking cookie...</p>
+            <div className="flex items-center text-blue-400">
+              <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-blue-500 mr-2"></div>
+              <p>Verifying cookie...</p>
+            </div>
           )}
 
-          {cookieStatus === 'valid' && (
-            <p className="text-green-400">✓ Authenticated</p>
+          {cookieStatus === 'valid' && teamId && (
+            <div className="text-green-400">
+              <p className="font-semibold">✓ Authenticated</p>
+              <p className="text-sm text-gray-400">Team ID: {teamId}</p>
+            </div>
           )}
 
           {cookieStatus === 'invalid' && (
-            <p className="text-red-400">❌ Cookie invalid or expired</p>
+            <div className="text-red-400">
+              <p className="font-semibold">❌ Cookie invalid or expired</p>
+              <p className="text-sm mt-1">
+                Your cookie may have expired. Extract a new one from your browser.
+              </p>
+            </div>
           )}
         </div>
 

@@ -1,8 +1,8 @@
-# Step 002: Cookie Extraction & NBA API Client
+# Step 002: Cookie Extraction & NBA API Client with Backend Proxy
 
 **Estimated Time**: 30 minutes - 1 hour
 **Prerequisites**: Step 001 complete
-**Goal**: Extract authentication cookie from browser and set up NBA API client for frontend
+**Goal**: Extract authentication cookie from browser and set up backend proxy server to handle NBA API authentication
 
 ---
 
@@ -10,11 +10,12 @@
 
 This step implements:
 - Manual cookie extraction from browser DevTools (one-time, 2 minutes)
-- NBA API client using axios with cookie header
+- Express.js backend proxy server to handle CORS and authentication
+- NBA API client routing through localhost proxy
 - Cookie validation endpoint
 - Simple authentication check
 
-**No Puppeteer needed! No backend server needed!**
+**Why a backend?** Browsers block cross-origin requests with cookies (CORS), so we use a simple Express proxy to forward authenticated requests.
 
 ---
 
@@ -56,10 +57,10 @@ This step implements:
 sessionid=abc123...; csrftoken=xyz789...; other_cookie=value...
 ```
 
-#### 5. Save to `.env` File
+#### 5. Save to Backend `.env` File
 
 ```bash
-cd /Users/dima.g/Library/github/nba-fantasy-scout/frontend
+cd /Users/dima.g/Library/github/nba-fantasy-scout/backend
 
 # Create .env file
 cp .env.example .env
@@ -75,18 +76,224 @@ vim .env
 Paste your cookie:
 
 ```env
-VITE_NBA_COOKIE=sessionid=abc123...; csrftoken=xyz789...; other_cookie=value...
-VITE_USER_AGENT=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36
+NBA_COOKIE=sessionid=abc123...; csrftoken=xyz789...; other_cookie=value...
+USER_AGENT=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36
 ```
 
 **Important**:
 - Keep the entire cookie string on one line
 - Do NOT add quotes around it
 - Make sure there are no line breaks
+- Cookie is stored in backend (not frontend) for security
 
 ---
 
-## Part 2: NBA API Client (20-30 minutes)
+## Part 2: Backend Proxy Server (15-20 minutes)
+
+### Files to Create
+
+#### 1. `backend/package.json`
+
+Create backend directory and initialize:
+
+```bash
+mkdir backend
+cd backend
+npm init -y
+npm install express axios cors dotenv
+```
+
+#### 2. `backend/server.js`
+
+Create the proxy server:
+
+```javascript
+const express = require('express');
+const axios = require('axios');
+const cors = require('cors');
+require('dotenv').config();
+
+const app = express();
+const PORT = process.env.PORT || 3001;
+
+// NBA Fantasy API base URL
+const NBA_API_BASE = 'https://en.nbafantasy.nba.com';
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Health check endpoint
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', message: 'NBA Fantasy Scout Backend is running' });
+});
+
+// Create axios instance with cookie authentication
+const createApiClient = () => {
+  const cookie = process.env.NBA_COOKIE || process.env.VITE_NBA_COOKIE;
+  const userAgent = process.env.USER_AGENT || process.env.VITE_USER_AGENT || 'Mozilla/5.0';
+
+  if (!cookie) {
+    throw new Error('NBA_COOKIE environment variable is not set');
+  }
+
+  return axios.create({
+    baseURL: NBA_API_BASE,
+    timeout: 15000,
+    headers: {
+      'Cookie': cookie,
+      'User-Agent': userAgent,
+    },
+  });
+};
+
+// Proxy endpoint: /api/me/
+app.get('/api/me', async (req, res) => {
+  try {
+    const apiClient = createApiClient();
+    const response = await apiClient.get('/api/me/');
+    res.json(response.data);
+  } catch (error) {
+    console.error('Error fetching /api/me/:', error.message);
+    res.status(error.response?.status || 500).json({
+      error: 'Failed to fetch user data',
+      message: error.message,
+    });
+  }
+});
+
+// Proxy endpoint: /api/my-team/:teamId
+app.get('/api/my-team/:teamId', async (req, res) => {
+  try {
+    const { teamId } = req.params;
+    const apiClient = createApiClient();
+    const response = await apiClient.get(`/api/my-team/${teamId}/`);
+    res.json(response.data);
+  } catch (error) {
+    console.error(`Error fetching /api/my-team/${req.params.teamId}/:`, error.message);
+    res.status(error.response?.status || 500).json({
+      error: 'Failed to fetch team data',
+      message: error.message,
+    });
+  }
+});
+
+// Proxy endpoint: /api/bootstrap-static/
+app.get('/api/bootstrap-static', async (req, res) => {
+  try {
+    const apiClient = createApiClient();
+    const response = await apiClient.get('/api/bootstrap-static/');
+    res.json(response.data);
+  } catch (error) {
+    console.error('Error fetching /api/bootstrap-static/:', error.message);
+    res.status(error.response?.status || 500).json({
+      error: 'Failed to fetch bootstrap data',
+      message: error.message,
+    });
+  }
+});
+
+// Proxy endpoint: /api/element-summary/:playerId
+app.get('/api/element-summary/:playerId', async (req, res) => {
+  try {
+    const { playerId } = req.params;
+    const apiClient = createApiClient();
+    const response = await apiClient.get(`/api/element-summary/${playerId}/`);
+    res.json(response.data);
+  } catch (error) {
+    console.error(`Error fetching /api/element-summary/${req.params.playerId}/:`, error.message);
+    res.status(error.response?.status || 500).json({
+      error: 'Failed to fetch player summary',
+      message: error.message,
+    });
+  }
+});
+
+// Proxy endpoint: /api/fixtures/
+app.get('/api/fixtures', async (req, res) => {
+  try {
+    const apiClient = createApiClient();
+    const response = await apiClient.get('/api/fixtures/');
+    res.json(response.data);
+  } catch (error) {
+    console.error('Error fetching /api/fixtures/:', error.message);
+    res.status(error.response?.status || 500).json({
+      error: 'Failed to fetch fixtures',
+      message: error.message,
+    });
+  }
+});
+
+// Verify cookie authentication on startup
+async function verifyCookieOnStartup() {
+  const cookie = process.env.NBA_COOKIE || process.env.VITE_NBA_COOKIE;
+
+  if (!cookie) {
+    console.warn('⚠️  WARNING: NBA_COOKIE or VITE_NBA_COOKIE environment variable is not set!');
+    console.warn('⚠️  Please create a .env file with your NBA Fantasy cookie');
+    return;
+  }
+
+  console.log('🔍 Verifying cookie authentication...');
+
+  try {
+    const apiClient = createApiClient();
+    const response = await apiClient.get('/api/me/');
+
+    if (response.data?.player?.entry) {
+      const teamId = response.data.player.entry;
+      const userName = response.data.player.first_name + ' ' + response.data.player.last_name;
+      console.log('✅ Cookie is valid!');
+      console.log(`👤 Authenticated as: ${userName}`);
+      console.log(`🏀 Team ID: ${teamId}`);
+    } else {
+      console.warn('⚠️  Cookie verification: Unexpected response format');
+      console.log('   Response:', JSON.stringify(response.data, null, 2));
+    }
+  } catch (error) {
+    console.error('❌ Cookie verification failed!');
+    if (error.response) {
+      console.error(`   Status: ${error.response.status} ${error.response.statusText}`);
+      if (error.response.status === 401 || error.response.status === 403) {
+        console.error('   Cookie is invalid or expired. Please extract a new cookie.');
+      }
+    } else if (error.code === 'ECONNREFUSED') {
+      console.error('   Could not connect to NBA Fantasy API');
+    } else {
+      console.error(`   Error: ${error.message}`);
+    }
+  }
+}
+
+// Start server
+app.listen(PORT, async () => {
+  console.log(`\n🚀 NBA Fantasy Scout Backend running on http://localhost:${PORT}`);
+  console.log(`📊 Health check: http://localhost:${PORT}/health\n`);
+
+  // Verify cookie on startup
+  await verifyCookieOnStartup();
+  console.log('\n✨ Server is ready!\n');
+});
+```
+
+#### 3. `backend/.env.example`
+
+```env
+NBA_COOKIE=your_cookie_here
+USER_AGENT=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36
+PORT=3001
+```
+
+#### 4. `backend/.gitignore`
+
+```
+node_modules/
+.env
+```
+
+---
+
+## Part 3: Frontend API Client (15-20 minutes)
 
 ### Files to Create
 
@@ -146,7 +353,7 @@ export interface TransferInfo {
 export interface BootstrapData {
   elements: Player[];
   teams: Team[];
-  events: Event[];
+  events: GameEvent[];
 }
 
 export interface Player {
@@ -169,7 +376,7 @@ export interface Team {
   code: number;
 }
 
-export interface Event {
+export interface GameEvent {
   id: number;
   name: string;
   deadline_time: string;
@@ -178,33 +385,43 @@ export interface Event {
 }
 ```
 
-#### 2. `frontend/src/services/nba-api.service.ts`
+#### 2. Update `frontend/src/config/nba.config.ts`
+
+Update to point to local backend proxy:
+
+```typescript
+export const NBA_CONFIG = {
+  BASE_URL: 'http://localhost:3001',
+  API: {
+    ME: '/api/me',
+    MY_TEAM: '/api/my-team',
+    BOOTSTRAP: '/api/bootstrap-static',
+    ELEMENT_SUMMARY: '/api/element-summary',
+    FIXTURES: '/api/fixtures',
+  },
+} as const;
+```
+
+#### 3. `frontend/src/services/nba-api.service.ts`
 
 Create new file:
 
 ```typescript
-import axios, { AxiosInstance } from 'axios';
+import axios, { type AxiosInstance } from 'axios';
 import { NBA_CONFIG } from '../config/nba.config';
-import { RosterData, UserProfile, BootstrapData } from '../types/nba.types';
+import type { RosterData, UserProfile, BootstrapData } from '../types/nba.types';
 
 /**
  * NBA Fantasy API Client
- * Uses cookie from environment for authentication
+ * Routes requests through local backend proxy
  */
 export class NBAApiService {
   private client: AxiosInstance;
 
   constructor() {
-    const cookie = import.meta.env.VITE_NBA_COOKIE || '';
-    const userAgent = import.meta.env.VITE_USER_AGENT || 'Mozilla/5.0';
-
     this.client = axios.create({
       baseURL: NBA_CONFIG.BASE_URL,
       timeout: 15000,
-      headers: {
-        'Cookie': cookie,
-        'User-Agent': userAgent,
-      },
     });
   }
 
@@ -214,8 +431,15 @@ export class NBAApiService {
    */
   async verifyAuth(): Promise<number | null> {
     try {
-      const response = await this.client.get<UserProfile>(NBA_CONFIG.API.ME);
-      return response.data.player;
+      const response = await this.client.get<any>(NBA_CONFIG.API.ME);
+      console.log('Auth response:', response.data);
+
+      // Handle nested structure: response.data.player.entry
+      if (response.data?.player?.entry) {
+        return response.data.player.entry;
+      }
+
+      return null;
     } catch (error) {
       console.error('Auth verification failed:', error);
       return null;
@@ -276,7 +500,7 @@ export class NBAApiService {
 }
 ```
 
-#### 3. Update `frontend/src/App.tsx`
+#### 4. Update `frontend/src/App.tsx`
 
 Replace entire contents:
 
@@ -290,15 +514,7 @@ function App() {
   const [teamId, setTeamId] = useState<number | null>(null);
 
   useEffect(() => {
-    // Check if cookie is set
-    const cookie = import.meta.env.VITE_NBA_COOKIE;
-
-    if (!cookie || cookie === 'your_cookie_string_here') {
-      setCookieStatus('not_set');
-      return;
-    }
-
-    // Verify cookie
+    // Verify authentication through backend proxy
     const verifyAuth = async () => {
       setCookieStatus('checking');
 
@@ -338,16 +554,12 @@ function App() {
 
           {cookieStatus === 'not_set' && (
             <div className="text-gray-400">
-              <p className="mb-2">⚠️ Cookie not configured</p>
+              <p className="mb-2">⚠️ Backend not running or cookie not configured</p>
               <div className="bg-gray-900 rounded p-3 text-sm">
                 <p className="font-semibold mb-2">To get started:</p>
                 <ol className="list-decimal list-inside space-y-1">
-                  <li>Login to NBA Fantasy in your browser</li>
-                  <li>Open DevTools (F12)</li>
-                  <li>Go to Network tab and find /api/me/ request</li>
-                  <li>Copy the Cookie header value</li>
-                  <li>Paste it in <code className="text-blue-400">.env</code> file</li>
-                  <li>Restart dev server</li>
+                  <li>Make sure backend server is running (<code className="text-blue-400">cd backend && npm start</code>)</li>
+                  <li>Ensure backend/.env has your NBA Fantasy cookie</li>
                 </ol>
                 <p className="mt-3 text-gray-500">
                   See <code>docs/steps/002-client-and-auth.md</code> for detailed instructions
@@ -396,73 +608,115 @@ export default App;
 
 ---
 
-## Part 3: Test Cookie (5 minutes)
+## Part 4: Test the Setup (10 minutes)
 
-### 1. Restart Development Server
+### 1. Start Backend Server
+
+In one terminal:
 
 ```bash
-# Stop server if running (Ctrl+C)
-# Start again
+cd backend
+npm start
+```
+
+You should see:
+```
+🚀 NBA Fantasy Scout Backend running on http://localhost:3001
+📊 Health check: http://localhost:3001/health
+
+🔍 Verifying cookie authentication...
+✅ Cookie is valid!
+👤 Authenticated as: [Your Name]
+🏀 Team ID: [Your Team ID]
+
+✨ Server is ready!
+```
+
+The backend automatically verifies your cookie on startup and displays your authentication status.
+
+### 2. Start Frontend Server
+
+In another terminal:
+
+```bash
 cd frontend
 npm run dev
 ```
 
-**Important**: Vite requires restart for `.env` changes!
+You should see:
+```
+VITE v7.2.2  ready in 500 ms
+➜  Local:   http://localhost:5173/
+```
 
-### 2. Open Browser
+### 3. Open Browser
 
 Navigate to `http://localhost:5173`
 
-### 3. Check Authentication Status
+### 4. Check Authentication Status
 
 You should see one of:
 
-- **"Cookie not configured"** - Need to add cookie to `.env`
-- **"Verifying cookie..."** - Checking with NBA API
+- **"Backend not running or cookie not configured"** - Need to start backend or add cookie to backend/.env
+- **"Verifying cookie..."** - Checking with NBA API through proxy
 - **"✓ Authenticated"** with Team ID - Success!
-- **"❌ Cookie invalid or expired"** - Extract new cookie
+- **"❌ Cookie invalid or expired"** - Extract new cookie and update backend/.env
 
 ---
 
 ## Success Criteria
 
 - [ ] Cookie extracted from browser DevTools
-- [ ] `.env` file created with `VITE_NBA_COOKIE`
-- [ ] NBA API service created
+- [ ] Backend server created and running on port 3001
+- [ ] Backend `.env` file created with `NBA_COOKIE`
+- [ ] Frontend updated to use localhost:3001 proxy
+- [ ] NBA API service created (without cookie headers)
 - [ ] Types defined for API responses
-- [ ] App verifies authentication on load
+- [ ] App verifies authentication on load through backend proxy
 - [ ] "✓ Authenticated" message shows with Team ID
-- [ ] No CORS errors (same-origin requests work)
+- [ ] No CORS errors (requests go through local backend)
 - [ ] No console errors
 
 ---
 
 ## Troubleshooting
 
-### "Cookie not configured" message
+### "Backend not running or cookie not configured" message
 
-- Check `.env` file exists in `frontend/` directory
-- Verify cookie is on line starting with `VITE_NBA_COOKIE=`
+- Check backend server is running (`cd backend && npm start`)
+- Verify `backend/.env` file exists
+- Check cookie is in backend/.env as `NBA_COOKIE=...`
 - No quotes around cookie value
-- Restart dev server
+- Try restarting backend server
 
 ### "Cookie invalid or expired"
 
 - Extract a fresh cookie from browser
 - Make sure you're logged in to NBA Fantasy
 - Check cookie was copied completely (no truncation)
+- Update `backend/.env` with new cookie
+- Restart backend server
 - Try logging out and back in to NBA Fantasy
 
-### CORS errors
+### Backend errors
 
-If you see CORS errors, this is actually expected! Browsers block cross-origin requests with cookies for security.
+**If backend shows "⚠️ WARNING: NBA_COOKIE environment variable is not set":**
+- Verify `backend/.env` file exists
+- Check file contains `NBA_COOKIE=...` (not `VITE_NBA_COOKIE`)
+- Restart backend server after creating/updating .env
 
-**Solution**: Install a CORS browser extension for development:
-- Chrome: "CORS Unblock" or "Allow CORS"
-- Firefox: "CORS Everywhere"
-- Safari: Develop → Disable Cross-Origin Restrictions
+**If backend shows "❌ Cookie verification failed!":**
+- Your cookie is invalid or expired
+- Extract a new cookie from your browser (see Part 1)
+- Update `backend/.env` with the new cookie
+- Restart backend server
+- If you see "Status: 401" or "403", the cookie is definitely expired
 
-**Alternative**: Use a proxy server (see troubleshooting docs)
+### Connection refused errors
+
+- Make sure backend is running on port 3001
+- Check `frontend/src/config/nba.config.ts` has `BASE_URL: 'http://localhost:3001'`
+- Verify no other service is using port 3001
 
 ### TypeScript errors
 
@@ -477,31 +731,41 @@ If errors persist, check imports and type definitions.
 ## Project Structure After This Step
 
 ```
-frontend/
-├── src/
-│   ├── config/
-│   │   └── nba.config.ts
-│   ├── types/
-│   │   └── nba.types.ts          ✅ Created
-│   ├── services/
-│   │   └── nba-api.service.ts    ✅ Created
-│   ├── App.tsx                   ✅ Modified
-│   └── index.css
-├── .env                          ✅ Created (git ignored)
-├── .env.example
-├── tailwind.config.js
-└── package.json
+nba-fantasy-scout/
+├── backend/                      ✅ Created
+│   ├── server.js                 ✅ Created
+│   ├── package.json              ✅ Created
+│   ├── .env                      ✅ Created (git ignored)
+│   ├── .env.example              ✅ Created
+│   ├── .gitignore                ✅ Created
+│   └── node_modules/
+├── frontend/
+│   ├── src/
+│   │   ├── config/
+│   │   │   └── nba.config.ts     ✅ Modified (uses localhost:3001)
+│   │   ├── types/
+│   │   │   └── nba.types.ts      ✅ Created
+│   │   ├── services/
+│   │   │   └── nba-api.service.ts ✅ Created (no cookie headers)
+│   │   ├── App.tsx               ✅ Modified
+│   │   └── index.css
+│   ├── tailwind.config.js
+│   └── package.json
+└── docs/
+    └── steps/
+        └── 002-client-and-auth.md ✅ Updated
 ```
 
 ---
 
 ## Key Benefits
 
-✅ **No Backend Required** - Frontend-only application!
+✅ **Simple Backend Proxy** - Minimal Express server handles authentication
+✅ **No CORS Issues** - Backend forwards requests with cookies
+✅ **Secure** - Cookie stored in backend, not exposed to frontend
 ✅ **Simple Authentication** - Manual cookie extraction (2 minutes)
-✅ **Fast Development** - No server compilation/restart
-✅ **Easy Deployment** - Static site hosting (Vercel, Netlify, etc.)
-✅ **Matches Python Script** - Same approach as working code
+✅ **Fast Development** - Hot reload for frontend, simple restart for backend
+✅ **Matches Python Script** - Same authentication approach as working code
 
 ---
 
